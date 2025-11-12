@@ -1,0 +1,151 @@
+ // ================== تنظیمات API (بدون تغییر) ==================
+  const API_KEY = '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'; // کلید شما
+  const API_URL = 'https://openrouter.ai/api/v1/chat/completions'; // آدرس API
+
+  // ================== عناصر صفحه ==================
+  const messagesDiv = document.getElementById('messages');
+  const userInput = document.getElementById('userInput');
+  const sendBtn = document.getElementById('sendBtn');
+  const newChatBtn = document.getElementById('newChatBtn');
+  const chatTitle = document.getElementById('chatTitle');
+
+  // ================== ذخیره‌سازی چت‌ها ==================
+  // همه چت‌ها در localStorage ذخیره می‌شن
+  let chats = JSON.parse(localStorage.getItem('my_chats')) || [];
+  let currentChatId = null; // شناسه چت فعلی
+
+  // ================== تابع نمایش پیام ==================
+  function addMessage(text, sender) {
+    const div = document.createElement('div');
+    div.className = 'msg ' + sender;
+    div.textContent = text;
+    messagesDiv.appendChild(div);
+    messagesDiv.scrollTop = messagesDiv.scrollHeight; // اسکرول به پایین
+  }
+
+  // ================== نمایش انیمیشن تایپینگ ==================
+  function showTyping() {
+    const div = document.createElement('div');
+    div.className = 'msg ai typing';
+    div.textContent = 'در حال نوشتن...';
+    div.id = 'typing';
+    messagesDiv.appendChild(div);
+    messagesDiv.scrollTop = messagesDiv.scrollHeight;
+  }
+
+  function removeTyping() {
+    const el = document.getElementById('typing');
+    if (el) el.remove();
+  }
+
+  // ================== ذخیره چت در localStorage ==================
+  function saveChats() {
+    localStorage.setItem('my_chats', JSON.stringify(chats));
+  }
+
+  // ================== شروع چت جدید ==================
+  function startNewChat() {
+    const newChat = {
+      id: Date.now(), // شناسه منحصر به فرد
+      title: 'چت جدید',
+      messages: [
+        { role: "system", content: "تو یک دستیار هوشمند و مفید هستی. به زبان فارسی و ساده جواب بده." }
+      ],
+      createdAt: new Date().toLocaleString('fa-IR')
+    };
+    chats.push(newChat);
+    currentChatId = newChat.id;
+    chatTitle.textContent = newChat.title;
+    messagesDiv.innerHTML = ''; // پاک کردن پیام‌های قبلی
+    saveChats();
+    addMessage('سلام! چطور می‌تونم کمکت کنم؟', 'ai');
+  }
+
+  // ================== بارگذاری چت فعلی ==================
+  function loadCurrentChat() {
+    if (!currentChatId) return;
+    const chat = chats.find(c => c.id === currentChatId);
+    if (!chat) return;
+
+    chatTitle.textContent = chat.title;
+    messagesDiv.innerHTML = '';
+    chat.messages.slice(1).forEach(msg => {
+      addMessage(msg.content, msg.role === 'user' ? 'user' : 'ai');
+    });
+  }
+
+  // ================== ارسال پیام به API ==================
+  async function sendMessage() {
+    const text = userInput.value.trim();
+    if (!text) return;
+
+    // نمایش پیام کاربر
+    addMessage(text, 'user');
+    userInput.value = '';
+    sendBtn.disabled = true;
+    showTyping();
+
+    // پیدا کردن چت فعلی و اضافه کردن پیام کاربر
+    const chat = chats.find(c => c.id === currentChatId);
+    if (!chat) return;
+    chat.messages.push({ role: "user", content: text });
+
+    try {
+      const res = await fetch(API_URL, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${API_KEY}`
+        },
+        body: JSON.stringify({
+          model: "openai/gpt-3.5-turbo",
+          messages: chat.messages,
+          max_tokens: 500
+        })
+      });
+
+      const data = await res.json();
+      removeTyping();
+
+      if (data.choices && data.choices[0]) {
+        const reply = data.choices[0].message.content.trim();
+        addMessage(reply, 'ai');
+        chat.messages.push({ role: "assistant", content: reply });
+
+        // به‌روزرسانی عنوان چت (اولین پیام کاربر)
+        if (chat.title === 'چت جدید' && chat.messages.length > 2) {
+          const firstUserMsg = chat.messages.find(m => m.role === 'user')?.content || '';
+          chat.title = firstUserMsg.substring(0, 20) + (firstUserMsg.length > 20 ? '...' : '');
+          chatTitle.textContent = chat.title;
+        }
+
+        saveChats();
+      } else {
+        addMessage('خطا: پاسخی دریافت نشد.', 'ai');
+      }
+    } catch (err) {
+      removeTyping();
+      addMessage('خطا در ارتباط با سرور.', 'ai');
+      console.error(err);
+    }
+
+    sendBtn.disabled = false;
+    userInput.focus();
+  }
+
+  // ================== رویدادها ==================
+  sendBtn.onclick = sendMessage;
+  userInput.onkeypress = e => { if (e.key === 'Enter') sendMessage(); };
+  newChatBtn.onclick = startNewChat;
+
+  // ================== شروع برنامه ==================
+  window.onload = () => {
+    // اگر چتی وجود نداشت، یکی بساز
+    if (chats.length === 0) {
+      startNewChat();
+    } else {
+      // آخرین چت رو بارگذاری کن
+      currentChatId = chats[chats.length - 1].id;
+      loadCurrentChat();
+    }
+  };
